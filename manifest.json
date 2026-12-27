@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Wover",
-  "version": "1.2.0",
+  "name": "Wover + ChatGPT",
+  "version": "1.3.0",
   "description": "Hold a key and point at any word for its definition, pronunciation and translation. Save words, see them highlighted on every page, and review them with spaced repetition.",
   "icons": {
     "48": "icons/icon.svg",
@@ -9,14 +9,14 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "wover@local",
+      "id": "wover-chatgpt@local.invalid",
       "strict_min_version": "142.0",
       "data_collection_permissions": {
         "required": ["websiteContent"]
       }
     }
   },
-  "permissions": ["storage", "alarms"],
+  "permissions": ["storage", "alarms", "nativeMessaging"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "scripts": ["common.js", "background.js"]

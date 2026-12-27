@@ -251,7 +251,8 @@ function ago(ts) {
 
 // The sentence with the saved word (or one of its forms) marked or blanked out.
 function markWord(sentence, entry, level, blank = false) {
-  const target = entry.word.toLowerCase();
+  const target = (entry.context?.sentence === sentence && entry.context.form
+    ? entry.context.form : entry.word).toLowerCase();
   const forms = new Set(Wover.familyForms(entry));
   const out = [];
   let last = 0;
@@ -806,6 +807,13 @@ function wordRow(key, w, showLanguage) {
       def ? h('div', { class: 'row-def' }, def.pos ? h('span', { class: 'pos' }, def.pos) : null, def.text) : null,
       ctx ? h('div', { class: 'row-ctx' }, '“', markWord(ctx.sentence, w, level), '”',
         safeUrl(ctx.url) ? [' · ', h('a', { href: ctx.url, target: '_blank', rel: 'noopener noreferrer' }, ctx.title || hostOf(ctx.url))] : null) : null,
+      ctx?.translation ? h('div', { class: 'row-ctx', dir: 'auto' }, ctx.translation) : null,
+      w.examples?.length ? h('details', { class: 'row-ctx' },
+        h('summary', {}, 'More examples (' + w.examples.length + ')'),
+        w.examples.map((ex) => h('blockquote', {},
+          markWord(ex.sentence, { ...w, context: ex }, level),
+          h('div', { dir: 'auto' }, ex.translation),
+          safeUrl(ex.url) ? h('a', { href: ex.url, target: '_blank', rel: 'noopener noreferrer' }, ex.title || hostOf(ex.url)) : null))) : null,
       w.note ? h('div', { class: 'row-note' }, w.note) : null,
       open ? formsPanel(key, w) : null),
     h('div', { class: 'row-actions' },
@@ -1518,9 +1526,11 @@ function sanitizeEntry(raw, trDefault = '') {
     defs: Array.isArray(m && m.defs)
       ? m.defs.slice(0, 3).map((d) => ({ text: str(d && d.text), example: str(d && d.example) })).filter((d) => d.text) : [],
   })).filter((m) => m.defs.length) : [];
-  const c = raw.context;
-  const context = c && typeof c === 'object' && typeof c.sentence === 'string'
-    ? { sentence: str(c.sentence, 400), url: safeUrl(c.url) ? c.url.slice(0, 2000) : '', title: str(c.title, 200) } : null;
+  const readContext = (c) => c && typeof c === 'object' && typeof c.sentence === 'string'
+    ? { sentence: str(c.sentence, 1200), url: safeUrl(c.url) ? c.url.slice(0, 2000) : '', title: str(c.title, 200),
+        form: str(c.form, 80), translation: str(c.translation, 4000) } : null;
+  const context = readContext(raw.context);
+  const examples = Array.isArray(raw.examples) ? raw.examples.slice(0, 30).map(readContext).filter(Boolean) : [];
   const addedAt = num(raw.addedAt, Date.now());
   const family = sanitizeFamily(raw.family);
   return Wover.newEntry({
@@ -1532,7 +1542,7 @@ function sanitizeEntry(raw, trDefault = '') {
     trLang: typeof raw.trLang === 'string' ? raw.trLang.slice(0, 12) : (raw.translation ? trDefault : ''),
     alternatives: Array.isArray(raw.alternatives) ? raw.alternatives.filter((a) => typeof a === 'string').slice(0, 8).map((a) => a.slice(0, 80)) : [],
     meanings,
-    context,
+    context, examples,
     note: str(raw.note, 1000),
     source: str(raw.source, 40),
     family,
@@ -1598,11 +1608,19 @@ function mergeEntry(current, incoming) {
   const newer = (incoming.reviews || 0) > (current.reviews || 0)
     || ((incoming.reviews || 0) === (current.reviews || 0) && (incoming.lastReviewed || 0) > (current.lastReviewed || 0));
   const [winner, other] = newer ? [incoming, current] : [current, incoming];
+  const context = winner.context || other.context;
+  const seen = new Set([context?.sentence]);
+  const examples = [other.context, ...(winner.examples || []), ...(other.examples || [])]
+    .filter((ex) => {
+      if (!ex?.sentence || seen.has(ex.sentence)) return false;
+      seen.add(ex.sentence);
+      return true;
+    }).slice(0, 30);
   return {
     ...winner,
     translation: winner.translation || other.translation,
     note: winner.note || other.note,
-    context: winner.context || other.context,
+    context, examples,
     meanings: winner.meanings && winner.meanings.length ? winner.meanings : other.meanings,
     family: winner.family || other.family,
     upgrades: winner.family ? winner.upgrades : other.upgrades,

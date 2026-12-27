@@ -20,6 +20,7 @@ browser.runtime.onMessage.addListener((msg) => {
   switch (msg && msg.type) {
     case 'lookup': return lookup(msg.text, msg.pageLang, msg.lang);
     case 'translate': return translateText(msg.text, msg.lang);
+    case 'chatgpt-sentence': return analyzeSentence(msg);
     case 'play': return play(msg.url);
     case 'index': return getIndex();
     case 'open-dashboard': return openDashboard(msg.hash);
@@ -39,6 +40,7 @@ browser.storage.onChanged.addListener((changes, area) => {
   for (const [key, { newValue, oldValue }] of Object.entries(changes)) {
     if (key === 'settings') {
       cache.clear();
+      aiCache.clear();
       scheduleReview();
     }
     if (!key.startsWith('w:')) continue;
@@ -246,7 +248,7 @@ async function lookup(text, pageLang, forcedLang) {
   // The dictionary found the word in another language than the translation assumed: translate again from it.
   const assumed = hint || (await prefs.detected);
   const found = dict.status === 'fulfilled' && dict.value ? dict.value.lang : '';
-  if (settings.targetLang && found && found !== assumed && sourceCode(found) !== 'auto') {
+  if (settings.translator !== 'chatgpt' && settings.targetLang && found && found !== assumed && sourceCode(found) !== 'auto') {
     [tr] = await Promise.allSettled([translate(query, settings, found)]);
   }
 
@@ -955,6 +957,7 @@ async function translate(text, settings, sourceLang) {
   const target = settings.targetLang;
   const source = sourceCode(sourceLang);
   if (source !== 'auto' && Wover.normLang(source) === Wover.normLang(target)) return null;
+  if (settings.translator === 'chatgpt') return chatGPT(text, source, target);
   const providers = settings.translator === 'google' ? ['google']
     : settings.translator === 'mymemory' ? ['mymemory']
     : Date.now() < googleBlockedUntil ? ['mymemory'] : ['google', 'mymemory'];
@@ -1038,4 +1041,40 @@ function errorText(err) {
   if (err.name === 'AbortError') return 'The request timed out.';
   if (err.name === 'TypeError') return 'Network error. Check your connection.';
   return err.message || String(err);
+}
+
+// The native host is started on demand. No API key, page URL or title is passed to it.
+const aiCache = new Map();
+const aiPending = new Map();
+async function chatGPT(text, source, target, focus = '') {
+  if (!text || text.length > 1200) throw new Error('Select up to 1,200 characters.');
+  const id = JSON.stringify([text, source, target, focus]);
+  const cached = aiCache.get(id);
+  if (cached && Date.now() - cached.at < 300000) return cached.answer;
+  if (aiPending.has(id)) return aiPending.get(id);
+  if (aiPending.size >= 2) throw new Error('Wait for a previous ChatGPT lookup to finish.');
+  const task = browser.runtime.sendNativeMessage('org.wover.chatgpt', { text, source, target, focus })
+    .catch(() => { throw new Error('Cannot reach Wover. Run python3 scripts/chatgpt/install.py on your Mac.'); })
+    .then((r) => {
+      if (!r?.ok) throw new Error(r?.error || 'No response from Codex.');
+      const answer = { text: r.translation, src: r.language, target, alts: [], terms: r.terms, provider: 'ChatGPT' };
+      aiCache.set(id, { answer, at: Date.now() });
+      if (aiCache.size > 24) aiCache.delete(aiCache.keys().next().value);
+      return answer;
+    }).finally(() => aiPending.delete(id));
+  aiPending.set(id, task);
+  return task;
+}
+
+async function analyzeSentence({ text, lang, focus }) {
+  const settings = await Wover.getSettings();
+  if (settings.translator !== 'chatgpt' || !settings.targetLang) {
+    return { ok: false, error: 'Choose ChatGPT and a target language in Settings.' };
+  }
+  const source = settings.sourceLang === 'auto' ? sourceCode(lang) : sourceCode(settings.sourceLang);
+  try {
+    return { ok: true, ...await chatGPT(text, source, settings.targetLang, focus) };
+  } catch (err) {
+    return { ok: false, error: errorText(err) };
+  }
 }

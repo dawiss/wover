@@ -2,7 +2,7 @@
   <img src="icons/icon.svg" width="96" height="96" alt="Wover logo">
 </p>
 
-<h1 align="center">Wover</h1>
+<h1 align="center">Wover + ChatGPT</h1>
 
 <p align="center">
   <b>Hold a key, point at a word, learn it.</b><br>
@@ -18,6 +18,25 @@
 <p align="center">
   <img src="docs/screenshots/popup.png" width="760" alt="The Wover popup over an article, showing a word's pronunciation, translation and definitions. Saved words in the article are highlighted.">
 </p>
+
+## ChatGPT via Codex CLI (macOS, Zen and Firefox)
+
+This fork of [AEA1212/wover](https://github.com/AEA1212/wover) adds an optional translation service.
+[Instrukcja po polsku](scripts/chatgpt/README.md).
+
+1. Use Python 3.9+ and a recent Codex CLI signed in **with ChatGPT**. Run
+   `python3 scripts/chatgpt/install.py` from this repository without sudo.
+2. Load this fork's manifest as a temporary extension (instructions below).
+3. Choose **Settings → Translation → Translate into** and **Translation service → ChatGPT (Codex CLI)**.
+4. Select a sentence (up to 1,200 characters), place the pointer over it and hold Ctrl.
+   Click ☆ beside a term to save its dictionary form, meaning and example.
+   Click an omitted word to ask about it in context. For a phrase, select the surrounding sentence.
+   Saved terms use the existing Wover lists and review schedule. The first example and up to 30 additional
+   distinct examples are retained for each term.
+
+The original providers remain available. This fork has its own add-on ID and storage.
+Disable the upstream extension when trying it to avoid duplicate popups. Use Wover's JSON backup
+and restore to move your vocabulary between copies. Export a backup before removing a temporary add-on.
 
 ## ✨ Features
 
@@ -44,13 +63,13 @@
 
 ## 📦 Installation
 
-### Firefox Add-ons
+### Firefox Add-ons (upstream version without this integration)
 
 <a href="https://addons.mozilla.org/en-US/firefox/addon/wover/"><img alt="Get Wover on Firefox Add-ons" src="https://img.shields.io/badge/Firefox_Add--ons-Get_Wover-FF7139?logo=firefoxbrowser&logoColor=white&style=for-the-badge"></a>
 
 ### From source
 
-1. Download this repository (**Code → Download ZIP**, then unzip it) or run `git clone https://github.com/AEA1212/wover.git`.
+1. Download this repository (**Code → Download ZIP**, then unzip it).
 2. In Firefox, open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and choose `manifest.json`.
 
@@ -67,4 +86,11 @@
 
 ## 🔒 Privacy
 
-Your words and settings are stored only in Firefox. When you look a word up, only that word (or a sentence you ask to translate) is sent to Wiktionary and to a translation service (Google Translate or MyMemory). When you save a word (or update your saved words), only that word is sent to [kaikki.org](https://kaikki.org), which publishes Wiktionary's data, to find its other forms.
+Saved entries and settings are kept in browser storage. Standard word lookups can contact
+Wiktionary and Free Dictionary API. Wover fetches word forms from kaikki.org. The standard providers
+use Google Translate or MyMemory. Selecting ChatGPT sends translation text through the local native
+helper to Codex under your account, including when you retranslate saved words. This consumes plan
+usage. The helper does not forward page URLs, titles or the vocabulary database. Sentence mode
+does not send the selection to the standard providers. Clicking an omitted word sends the text
+again with that word as focus. The on-demand helper accepts only this fork's ID and uses no API key.
+The helper writes no vocabulary database. Codex and your provider's data policies still apply.

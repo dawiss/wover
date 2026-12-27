@@ -107,11 +107,12 @@
   }
 
   addEventListener('mousemove', (e) => {
+    if (!e.isTrusted) return;
     pointer.x = e.clientX;
     pointer.y = e.clientY;
     if (!enabled || !settings.holdLookup || comboPressed || e.buttons || !onlyTriggerHeld(e)) return;
     clearTimeout(moveTimer);
-    moveTimer = setTimeout(lookUpAtPointer, 80);
+    moveTimer = setTimeout(lookUpAtPointer, settings.translator === 'chatgpt' ? 450 : 80);
   }, { capture: true, passive: true });
 
   // The pointer is over a child frame or has left the page: don't look up a stale position.
@@ -123,6 +124,7 @@
   addEventListener('mousedown', () => { tapStart = 0; lastTap = 0; }, { capture: true, passive: true });
 
   addEventListener('keydown', (e) => {
+    if (!e.isTrusted) return;
     if (e.key === 'Escape') {
       popup.hide();
       return;
@@ -161,6 +163,7 @@
   }, true);
 
   addEventListener('keyup', (e) => {
+    if (!e.isTrusted) return;
     if (settings.doubleLookup && e.key === settings.doubleKey) {
       const now = Date.now();
       const quick = tapStart > 0 && now - tapStart < 300;
@@ -189,6 +192,13 @@
     if (id === lastHit && popup.isOpen()) return;
     lastHit = id;
     lookedUp = true;
+    if (hit.sentence) {
+      seq++;
+      popup.open(hit.range, 'ChatGPT');
+      const context = hit.text.length <= 80 ? contextOf(hit) : '';
+      popup.analyze(hit.text, langAt(hit.node), '', context);
+      return;
+    }
     lookUp(hit.text, hit.range, contextOf(hit), { pageLang: langAt(hit.node) });
   }
 
@@ -197,7 +207,11 @@
     const sel = getSelection();
     if (sel && !sel.isCollapsed && sel.rangeCount) {
       const range = sel.getRangeAt(0);
-      const text = Wover.cleanText(sel.toString());
+      const raw = sel.toString().trim().replace(/\s+/g, ' ');
+      if (settings.translator === 'chatgpt' && /\s/u.test(raw) && contains(range.getClientRects(), x, y, 3)) {
+        return { text: raw, sentence: true, range: range.cloneRange(), rect: range.getBoundingClientRect(), node: range.startContainer };
+      }
+      const text = Wover.cleanText(raw);
       if (text && text.length <= 60 && text.split(' ').length <= 5 && contains(range.getClientRects(), x, y, 3)) {
         return { text, range: range.cloneRange(), rect: range.getBoundingClientRect(), node: range.startContainer, offset: range.startOffset };
       }
@@ -359,6 +373,7 @@
     }
 
     function view() {
+      if (state.analysis) return analysisView();
       const { res, context, where } = state;
       if (!res.ok) {
         return [
@@ -477,8 +492,119 @@
       await browser.storage.local.set({ [Wover.keyOfEntry(entry)]: entry });
     }
 
+    // Sentence mode never renders the regular "+ Add" action for the whole query.
+    async function analyze(text, lang, focus = '', context = '') {
+      if (text.length > 1200) {
+        show({ ok: false, query: 'ChatGPT', error: 'Select up to 1,200 characters.' });
+        return;
+      }
+      const current = focus ? state : { analysis: true, text, lang, context, terms: [], saved: new Set() };
+      state = current;
+      if (current.busy) return;
+      current.busy = true;
+      current.message = focus ? 'Looking up “' + focus + '”…' : 'Translating…';
+      render();
+      const reply = await browser.runtime.sendMessage({ type: 'chatgpt-sentence', text, lang, focus })
+        .catch(() => ({ ok: false, error: 'Wover could not reach its background page.' }));
+      if (state !== current) return;
+      current.busy = false;
+      current.message = '';
+      if (!reply.ok) current.message = reply.error;
+      else if (focus) {
+        const term = reply.terms.find((t) => t.form === focus);
+        if (term) current.terms = [term, ...current.terms.filter((t) => t.form !== focus)];
+        else current.message = 'No match in this context.';
+      } else {
+        current.translation = reply.text;
+        current.terms = reply.terms;
+        current.lang = Wover.normLang(reply.src);
+        current.target = reply.target;
+      }
+      render();
+    }
+
+    function analysisView() {
+      const current = state;
+      const { text, lang, translation, terms, busy } = current;
+      const original = h('p', { class: 'ai-original', lang });
+      const explain = (form) => {
+        if (busy || !translation) return;
+        const found = terms.find((term) => term.form === form);
+        if (found) {
+          current.terms = [found, ...terms.filter((term) => term !== found)];
+          render();
+        } else {
+          analyze(text, lang, form);
+        }
+      };
+      for (const part of text.split(/([\p{L}\p{M}\p{N}]+(?:['’‑-][\p{L}\p{M}\p{N}]+)*)/gu)) {
+        if (!part) continue;
+        original.append(/[\p{L}\p{N}]/u.test(part)
+          ? h('button', { type: 'button', class: 'ai-token', disabled: busy || !translation,
+              onclick: () => explain(part) }, part) : part);
+      }
+      const body = h('div', { class: 'body' }, original,
+        translation ? h('div', { class: 'tr ai-tr', dir: 'auto', lang: current.target }, translation) : null,
+        current.context && current.context.includes(text) && current.context.split(' ').length > text.split(' ').length
+          ? h('button', { type: 'button', class: 'link', disabled: busy, title: current.context,
+              onclick: () => analyze(current.context, lang) }, 'Translate the surrounding sentence') : null,
+        h('p', { class: 'muted small', role: 'status' },
+          current.message || 'Click a word for its meaning. Save individual terms with ☆.'),
+        terms.map((t) => {
+          const key = Wover.keyOf(lang, t.lemma);
+          const already = current.saved.has(key);
+          const exists = (index.words.get(t.lemma.toLowerCase()) || {})[lang] !== undefined;
+          const label = already ? 'Saved' : exists ? 'Add example' : 'Save';
+          return h('div', { class: 'ai-term' },
+            h('div', { lang, title: t.topic }, h('strong', {}, t.lemma),
+              t.lemma !== t.form ? h('div', { class: 'muted small' }, t.form) : null),
+            h('div', { dir: 'auto', lang: current.target }, t.meaning),
+            h('button', { type: 'button', class: 'icon ai-star', disabled: busy || already,
+              title: label, 'aria-label': label + ' · ' + t.lemma, onclick: () => saveTerm(t) }, already ? '★' : '☆'));
+        }));
+      return [
+        h('header', { class: 'head' }, h('strong', {}, 'ChatGPT'),
+          h('span', { class: 'muted small' }, Wover.langName(lang || 'auto') + ' → ' + Wover.langName(current.target || settings.targetLang))),
+        body,
+        h('footer', {}, h('button', { class: 'link', type: 'button', onclick: openSettings }, 'Settings'),
+          h('span', { class: 'spacer' }),
+          !busy && !translation ? h('button', { class: 'btn', type: 'button', onclick: () => analyze(text, lang) }, 'Retry') : null,
+          h('button', { class: 'btn', type: 'button', onclick: () => openDashboard('') }, 'My words')),
+      ];
+    }
+
+    async function saveTerm(term) {
+      const current = state;
+      if (current.busy || !current.terms.includes(term)) return;
+      const { text, lang, translation, target } = current;
+      const key = Wover.keyOf(lang, term.lemma);
+      const context = { sentence: text, translation, form: term.form, title: document.title.slice(0, 200),
+        url: /^https?:$/.test(location.protocol) ? location.origin + location.pathname : '' };
+      current.busy = true;
+      try {
+        const existing = (await browser.storage.local.get(key))[key];
+        const entry = existing || Wover.newEntry({
+          word: term.lemma, lang, translation: term.meaning, trLang: target, source: 'ChatGPT',
+        });
+        if (!entry.context?.sentence) entry.context = context;
+        else if (![entry.context, ...(entry.examples || [])].some((ex) => ex.sentence === text)) {
+          entry.examples = [context, ...(entry.examples || [])].slice(0, 30);
+        }
+        await browser.storage.local.set({ [key]: entry });
+        if (!existing) browser.runtime.sendMessage({ type: 'upgrade-words', keys: [key] }).catch(() => {});
+        current.saved.add(key);
+        current.message = 'Saved · ' + term.lemma;
+      } catch {
+        current.message = 'Could not save this word. Check browser storage.';
+      } finally {
+        current.busy = false;
+        if (state === current) render();
+      }
+    }
+
     async function translateSentence() {
       const current = state;
+      if (settings.translator === 'chatgpt') return analyze(current.context, current.res.lang);
       current.sentence = 'Translating…';
       render();
       const r = await browser.runtime.sendMessage({ type: 'translate', text: current.context, lang: current.res.lang })
@@ -528,7 +654,7 @@
       requestAnimationFrame(() => { ticking = false; place(); });
     }, { capture: true, passive: true });
 
-    return { open, show, refresh, hide, isOpen, isUnder };
+    return { open, show, analyze, refresh, hide, isOpen, isUnder };
   })();
 
   /* ---------- highlighting saved words ---------- */
@@ -794,6 +920,14 @@
     }
     .link:hover { color: var(--ink); }
     .sentence-link { display: block; margin-top: 10px; }
+    .ai-original { font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+    .ai-token { display: inline; border: 0; border-radius: 3px; padding: 0; background: none; cursor: pointer; }
+    .ai-token:hover:not(:disabled) { background: var(--l0); }
+    .ai-tr { margin: 8px 0; font-weight: 550; overflow-wrap: anywhere; }
+    .ai-term { display: grid; grid-template-columns: 1fr 1.15fr 28px; gap: 8px; align-items: center;
+      border-bottom: 1px solid var(--line); padding: 9px 0; font-size: 13px; overflow-wrap: anywhere; }
+    .ai-star { font-size: 21px; color: light-dark(#995a00, #ffca65); }
+    .ai-star:disabled { cursor: default; }
     :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   `;
 })();

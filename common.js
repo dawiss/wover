@@ -29,7 +29,7 @@ globalThis.Wover = (() => {
     highlightLevels: [true, true, true, true, true], // which memory levels get marked
     colorScheme: 'amber',    // a key of SCHEMES, or 'custom'
     customColors: null,      // [{ color: '#rrggbb', alpha }] per level, for the custom scheme
-    translator: 'auto',      // auto (Google, then MyMemory) | google | mymemory
+    translator: 'auto',      // auto (Google, then MyMemory) | google | mymemory | chatgpt
     myMemoryEmail: '',       // raises MyMemory's free daily limit
     cardDirection: 'word',   // word | meaning | mixed
     reviewOnStartup: false,  // open the review when Firefox starts, if words are due
