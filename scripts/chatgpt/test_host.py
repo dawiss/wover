@@ -55,8 +55,17 @@ if sys.argv[1]=="login":
 else:
     assert sys.argv[1]=="exec" and "--ephemeral" in sys.argv and "read-only" in sys.argv
     assert "shell_tool" in sys.argv and "--ignore-user-config" in sys.argv
-    assert "tampered with" in sys.stdin.read()
-    with open(sys.argv[sys.argv.index("-o")+1],"w") as f: f.write(%r)
+    assert sys.argv[sys.argv.index("--model")+1]=="gpt-6-luna"
+    assert sys.argv[sys.argv.index("--effort")+1]=="low"
+    prompt = sys.stdin.read()
+    with open(sys.argv[sys.argv.index("--output-schema")+1]) as f: schema = json.load(f)
+    if "outage" in prompt:
+        assert "terms" not in schema["properties"] and "terms:" not in prompt
+        answer = {"language":"en", "translation":"awaria"}
+    else:
+        assert "tampered with" in prompt and "terms" in schema["required"]
+        answer = json.loads(%r)
+    with open(sys.argv[sys.argv.index("-o")+1],"w") as f: json.dump(answer, f)
 """
             % json.dumps(RESULT)
         )
@@ -65,6 +74,9 @@ else:
             host, "cli_path", return_value=str(cli)
         ):
             self.assertEqual(host.translate(dict(text=SOURCE, focus=TERM["form"])), RESULT)
+            self.assertEqual(host.translate(dict(text=SOURCE)), RESULT)
+            self.assertEqual(host.translate(dict(text="outage")),
+                             dict(language="en", translation="awaria", terms=[]))
             cli.write_text("#!/bin/sh\necho 'Logged in using an API key'\n")
             with self.assertRaises(host.Problem):
                 host.translate(dict(text=SOURCE))

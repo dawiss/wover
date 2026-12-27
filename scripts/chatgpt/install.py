@@ -34,7 +34,7 @@ def register(base, remove=False):
         if path.is_symlink() or (
             path.exists() and json.loads(path.read_text()).get("path") != str(launcher)
         ):
-            raise SystemExit("Obcy plik rejestracji, przerwano: " + str(path))
+            raise SystemExit("Refusing to overwrite an unrelated native messaging manifest at " + str(path))
     if remove:
         for path in manifests + [launcher, script]:
             path.unlink(missing_ok=True)
@@ -68,11 +68,11 @@ def main():
     if args not in ([], ["--remove"], ["--test"]):
         sys.exit("python3 install.py [--test | --remove]")
     if sys.platform != "darwin" or os.getuid() == 0:
-        sys.exit("Uruchom na swoim koncie macOS bez sudo.")
+        sys.exit("Run this as your regular macOS user without sudo.")
     base = Path.home() / "Library/Application Support"
     if args == ["--remove"]:
         register(base, True)
-        print("Usunięto połączenie z Codex. Słownik pozostaje w przeglądarce.")
+        print("Removed the Codex helper. Your vocabulary is still in the browser.")
         return
     try:
         cli = host.cli_path()
@@ -91,12 +91,12 @@ def main():
             return
     except (host.Problem, subprocess.TimeoutExpired) as exc:
         if "cli" in locals():
-            print("Sprawdź logowanie:", shlex.quote(cli), "login status")
+            print("Check your sign-in with", shlex.quote(cli), "login status")
         sys.exit(str(exc))
     register(base)
-    print("Połączono z lokalnym Codex CLI. W Zen otwórz about:debugging#/runtime/this-firefox")
-    print("Wczytaj tymczasowy dodatek, wybierając zaznaczony plik w Finderze.")
-    print("Settings → Translation → Translate into: Polish → Translation service: ChatGPT (Codex CLI).")
+    print("Wover helper installed. For a first installation, open about:debugging#/runtime/this-firefox")
+    print("Click Load Temporary Add-on and select the file highlighted in Finder.")
+    print("In Settings → Translation, choose your target language and select ChatGPT (Codex CLI).")
     repo = HERE.parent.parent
     subprocess.run(["open", "-R", str(repo / "manifest.json")], check=False)
 
