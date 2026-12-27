@@ -22,7 +22,7 @@
 ## ChatGPT via Codex CLI (macOS, Zen and Firefox)
 
 This fork of [AEA1212/wover](https://github.com/AEA1212/wover) adds an optional translation service.
-[Instrukcja po polsku](scripts/chatgpt/README.md).
+[Setup and troubleshooting guide](scripts/chatgpt/README.md).
 
 1. Use Python 3.9+ and a recent Codex CLI signed in **with ChatGPT**. Run
    `python3 scripts/chatgpt/install.py` from this repository without sudo.
